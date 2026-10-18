@@ -6,7 +6,6 @@ namespace App\Http\Controllers\Api;
 
 use App\Domains\Ledger\Actions\TransferFundsAction;
 use App\Domains\Ledger\DTOs\TransferData;
-use App\Domains\Ledger\Services\FraudDetector;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -15,28 +14,18 @@ class TransferController extends Controller
 {
     public function store(
         Request $request,
-        TransferFundsAction $transferAction,
-        FraudDetector $fraudDetector
-    ): JsonResponse
-    {
+        TransferFundsAction $transferAction
+    ): JsonResponse {
         $tenantId = $request->attributes->get('tenant_id');
 
         $validated = $request->validate([
-            'source_account_id' => ['required', 'uuid', 'exists:accounts,id'],
-            'destination_account_id' => ['required', 'uuid', 'different:source_account_id', 'exists:accounts,id'],
+            'source_account_id' => ['required', 'uuid', $this->tenantAccountRule($request)],
+            'destination_account_id' => ['required', 'uuid', 'different:source_account_id', $this->tenantAccountRule($request)],
             'amount' => ['required', 'integer', 'min:1'],
             'currency' => ['required', 'string', 'size:3'],
             'description' => ['nullable', 'string', 'max:255'],
             'metadata' => ['nullable', 'array'],
         ]);
-
-        // Real-Time Fraud & Anomaly Inspection
-        $fraudDetector->inspect(
-            $validated['source_account_id'],
-            $validated['destination_account_id'],
-            $validated['amount'],
-            $validated['metadata'] ?? []
-        );
 
         $idempotencyKey = $request->header('X-Idempotency-Key') ?? $request->input('idempotency_key');
 

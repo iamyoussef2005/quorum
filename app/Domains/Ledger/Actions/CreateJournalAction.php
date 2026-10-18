@@ -11,6 +11,7 @@ use App\Domains\Ledger\Events\JournalCommittedEvent;
 use App\Domains\Ledger\Exceptions\AccountFrozenException;
 use App\Domains\Ledger\Exceptions\CurrencyMismatchException;
 use App\Domains\Ledger\Exceptions\InsufficientFundsException;
+use App\Domains\Ledger\Exceptions\TenantMismatchException;
 use App\Domains\Ledger\Models\Account;
 use App\Domains\Ledger\Models\AuditLog;
 use App\Domains\Ledger\Models\Journal;
@@ -42,6 +43,7 @@ class CreateJournalAction
             /** @var array<string, Account> $lockedAccounts */
             $lockedAccounts = Account::query()
                 ->whereIn('id', $accountIds)
+                ->orderBy('id')
                 ->lockForUpdate()
                 ->get()
                 ->keyBy('id')
@@ -56,6 +58,10 @@ class CreateJournalAction
 
             // 3. Pre-validate account statuses and currencies
             foreach ($lockedAccounts as $account) {
+                if ($account->tenant_id !== $data->tenantId) {
+                    throw new TenantMismatchException;
+                }
+
                 if (! $account->status->canTransact()) {
                     throw new AccountFrozenException($account->id, $account->status->value);
                 }
@@ -96,7 +102,7 @@ class CreateJournalAction
             }
 
             // 5. Persist the Journal record
-            $referenceId = $data->referenceId ?? ('TXN-' . strtoupper(Str::random(12)));
+            $referenceId = $data->referenceId ?? ('TXN-'.strtoupper(Str::random(12)));
             $journal = Journal::create([
                 'tenant_id' => $data->tenantId,
                 'reference_id' => $referenceId,
@@ -150,12 +156,12 @@ class CreateJournalAction
                 ]);
 
                 // Dispatch real-time balance update
-                event(new AccountBalanceUpdatedEvent(
+                DB::afterCommit(fn () => event(new AccountBalanceUpdatedEvent(
                     $account,
                     $oldBalance,
                     $newBalance,
-                    $data->description ?? 'Journal transaction ' . $journal->reference_id
-                ));
+                    $data->description ?? 'Journal transaction '.$journal->reference_id
+                )));
             }
 
             // 7. Write immutable audit log
@@ -178,7 +184,7 @@ class CreateJournalAction
             ]);
 
             // Dispatch domain event
-            event(new JournalCommittedEvent($journal));
+            DB::afterCommit(fn () => event(new JournalCommittedEvent($journal)));
 
             return $journal->load('entries');
         });

@@ -10,7 +10,7 @@ use App\Domains\Ledger\Exceptions\UnbalancedJournalException;
 readonly class JournalData
 {
     /**
-     * @param array<EntryData> $entries
+     * @param  array<EntryData>  $entries
      */
     public function __construct(
         public ?string $tenantId,
@@ -27,6 +27,9 @@ readonly class JournalData
 
     private function validateBalance(): void
     {
+        if (count($this->entries) < 2) {
+            throw new \InvalidArgumentException('A journal requires at least two entries.');
+        }
         $totalDebits = 0;
         $totalCredits = 0;
 
@@ -51,6 +54,7 @@ readonly class JournalData
                 $total += $entry->amount;
             }
         }
+
         return $total;
     }
 }

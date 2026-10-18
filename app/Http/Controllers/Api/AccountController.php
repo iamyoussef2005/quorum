@@ -44,7 +44,7 @@ class AccountController extends Controller
 
         $account = Account::create([
             'tenant_id' => $tenantId,
-            'account_number' => 'ACC-' . strtoupper(Str::random(10)),
+            'account_number' => 'ACC-'.strtoupper(Str::random(10)),
             'name' => $validated['name'],
             'currency' => strtoupper($validated['currency']),
             'type' => $validated['type'],

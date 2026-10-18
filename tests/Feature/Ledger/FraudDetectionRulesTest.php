@@ -9,7 +9,6 @@ use App\Domains\Ledger\Enums\AccountStatus;
 use App\Domains\Ledger\Enums\AccountType;
 use App\Domains\Ledger\Exceptions\SuspiciousTransactionException;
 use App\Domains\Ledger\Models\Account;
-use App\Domains\Ledger\Models\Tenant;
 use App\Domains\Ledger\Services\FraudDetector;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 
@@ -79,4 +78,24 @@ test('excessive rapid transfers trigger velocity limit security alert', function
     // The 6th rapid transfer must trigger VELOCITY_LIMIT_EXCEEDED!
     expect(fn () => $this->detector->inspect($this->acc1->id, $this->acc2->id, 1_000))
         ->toThrow(SuspiciousTransactionException::class);
+});
+
+test('credit-normal wallets also enforce outgoing transfer velocity', function () {
+    $make = fn ($name) => Account::create([
+        'account_number' => $name, 'name' => $name, 'type' => 'liability', 'currency' => 'USD',
+        'status' => 'active', 'allow_overdraft' => true, 'overdraft_limit' => 100000,
+    ]);
+    $source = $make('LIABILITY-SOURCE');
+    $dest = $make('LIABILITY-DEST');
+    $clearing = $make('LIABILITY-CLEARING');
+    app(DepositFundsAction::class)->execute($source, $clearing, 10000);
+    for ($i = 0; $i < 5; $i++) {
+        app(TransferFundsAction::class)->execute(new TransferData(
+            tenantId: null, sourceAccountId: $source->id, destinationAccountId: $dest->id, amount: 100, currency: 'USD'
+        ));
+    }
+    expect(fn () => app(TransferFundsAction::class)->execute(new TransferData(
+        tenantId: null, sourceAccountId: $source->id, destinationAccountId: $dest->id, amount: 100, currency: 'USD'
+    )))->toThrow(SuspiciousTransactionException::class);
+    expect($source->fresh()->cached_balance)->toBe(9500);
 });

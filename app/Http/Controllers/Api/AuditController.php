@@ -15,6 +15,7 @@ class AuditController extends Controller
     public function auditAccount(Account $account, LedgerAuditor $auditor): JsonResponse
     {
         $report = $auditor->auditAccount($account);
+
         return response()->json($report);
     }
 

@@ -8,6 +8,7 @@ use App\Domains\Ledger\DTOs\EntryData;
 use App\Domains\Ledger\DTOs\JournalData;
 use App\Domains\Ledger\Enums\EntryDirection;
 use App\Domains\Ledger\Enums\JournalType;
+use App\Domains\Ledger\Exceptions\InvalidHoldStateException;
 use App\Domains\Ledger\Models\Account;
 use App\Domains\Ledger\Models\Hold;
 use Illuminate\Support\Facades\DB;
@@ -24,16 +25,23 @@ class CaptureHoldAction
             $lockedHold = Hold::where('id', $hold->id)->lockForUpdate()->firstOrFail();
 
             if (! $lockedHold->isActive()) {
-                throw new \IllegalStateException("Hold [{$lockedHold->id}] cannot be captured because it is {$lockedHold->status}.");
+                throw new InvalidHoldStateException('Hold is no longer active.');
             }
 
             $amountToCapture = $captureAmount ?? $lockedHold->amount;
 
-            if ($amountToCapture > $lockedHold->amount) {
+            if ($amountToCapture <= 0 || $amountToCapture > $lockedHold->amount) {
                 throw new \InvalidArgumentException("Capture amount ({$amountToCapture}) exceeds held amount ({$lockedHold->amount}).");
             }
 
             $escrow = $lockedHold->escrowAccount;
+            if ($destinationAccount->id === $escrow->id || ! $destinationAccount->type->increasesWithDebit()) {
+                throw new \InvalidArgumentException('Capture requires a distinct debit-normal destination account.');
+            }
+
+            // Lock the entire settlement set before either journal writes balances.
+            Account::whereIn('id', [$escrow->id, $destinationAccount->id, $lockedHold->account_id])
+                ->orderBy('id')->lockForUpdate()->get();
 
             // Capture: Escrow is Credited, Destination is Debited
             $journalData = new JournalData(
@@ -44,7 +52,8 @@ class CaptureHoldAction
                     new EntryData($escrow->id, $amountToCapture, EntryDirection::CREDIT, ['role' => 'capture_from_escrow']),
                     new EntryData($destinationAccount->id, $amountToCapture, EntryDirection::DEBIT, ['role' => 'capture_to_merchant']),
                 ],
-                description: "Captured hold [{$lockedHold->id}] to {$destinationAccount->account_number}"
+                description: 'Reservation captured · '.$destinationAccount->name,
+                metadata: ['hold_id' => $lockedHold->id]
             );
 
             $journal = $this->createJournalAction->execute($journalData);
@@ -62,7 +71,8 @@ class CaptureHoldAction
                         new EntryData($escrow->id, $remainder, EntryDirection::CREDIT, ['role' => 'remainder_escrow']),
                         new EntryData($customerAccount->id, $remainder, EntryDirection::DEBIT, ['role' => 'remainder_refund']),
                     ],
-                    description: "Partial capture remainder release for hold [{$lockedHold->id}]"
+                    description: 'Uncaptured reservation · refund to customer',
+                    metadata: ['hold_id' => $lockedHold->id]
                 );
 
                 $this->createJournalAction->execute($remJournalData);

@@ -1,201 +1,131 @@
-# 🏦 ApexLedger &mdash; Enterprise Fintech Double-Entry Ledger & Digital Wallet Platform
+# ApexLedger
 
-[![Tests](https://img.shields.io/badge/Pest%20Tests-21%20Passed%20(87%20Assertions)-brightgreen?style=for-the-badge&logo=pest)](https://pestphp.com)
-[![Laravel](https://img.shields.io/badge/Laravel-12.x-FF2D20?style=for-the-badge&logo=laravel)](https://laravel.com)
-[![PHP](https://img.shields.io/badge/PHP-8.2+-777BB4?style=for-the-badge&logo=php)](https://php.net)
-[![OpenAPI](https://img.shields.io/badge/OpenAPI%203.0-Scramble%20Live-6BA539?style=for-the-badge&logo=openapiinitiative)](http://localhost:8000/docs/api)
-[![Docker](https://img.shields.io/badge/Docker-Microservices%20Ready-2496ED?style=for-the-badge&logo=docker)](docker-compose.yml)
-[![License](https://img.shields.io/badge/License-MIT-green?style=for-the-badge)]()
+A multi-tenant double-entry ledger and wallet API built with Laravel 12 and PHP 8.2+. It records deposits, withdrawals, transfers, escrow reservations, and currency exchanges, with a local dashboard for exploring the resulting entries.
 
-> **ApexLedger** is an institutional-grade, multi-currency financial ledger and digital wallet platform designed for high-concurrency environments. Built on **Laravel 12** and **PHP 8.2**, it enforces strict double-entry bookkeeping (`Sum(Debits) == Sum(Credits)`), provides a two-phase escrow & pre-authorization mechanism, executes cross-border FX conversions, blocks suspicious transfers via real-time fraud heuristics, and serves interactive OpenAPI 3.0 documentation.
+This is a portfolio engineering project using synthetic funds. It demonstrates transaction boundaries, tenant isolation, row locking, retry semantics, and failure recovery. It does not connect to banks or payment networks.
 
----
+## What the engine guarantees
 
-## 🌟 Why this project stands out to Tech Leads & Recruiters
+- Every journal has at least two positive entries and equal debit and credit totals.
+- Ledger entries, cached balances, and the audit record are written in one database transaction.
+- Every participating account belongs to the journal tenant and matches its currency.
+- Account locks are acquired by ascending ID; multi-journal operations lock their complete account set first.
+- A hold moves funds into escrow. Capture settles once; partial capture refunds the remainder; void and scheduled expiry return the reservation.
+- Financial API requests require `X-Idempotency-Key`. A result and its financial writes commit together; retries with the same method, URI, and body replay the original response. Different requests using the same key are rejected.
+- FX uses decimal arithmetic and half-up rounding to minor units. The source journal splits the debit between a clearing wallet and a fee wallet; the target journal settles the destination currency.
+- Webhook jobs are dispatched after the outer transaction commits. Deliveries use HMAC-SHA256 and bounded retries.
 
-Recruiters and Senior Engineers see thousands of basic CRUD apps. ApexLedger demonstrates mastery over the most challenging problems in financial engineering:
+These guarantees have limits: see [architecture and decisions](docs/architecture.md).
 
-1. **Zero Balance Tampering (Double-Entry Invariant)**: Balances are never modified directly. Every movement of funds is an immutable pair of debit and credit ledger entries.
-2. **Two-Phase Commit Escrow & Holds**: Pre-authorize funds (`Hold`), settle upon delivery (`Capture`), or refund (`Void`) with automatic remainder restitution (identical to Stripe and Uber).
-3. **Multi-Currency FX Engine**: Instant cross-border transfers (e.g. USD to EUR) using dual balanced journals and automatic platform fee splits.
-4. **Real-Time Fraud & Anomaly Shield**: Intercepts velocity spikes (>5 transfers/min), self-transfers, and high-value anomalies before database writes.
-5. **Deterministic Lock Ordering**: Mathematically prevents circular wait database deadlocks during concurrent bi-directional payments.
-6. **Network Reliability with Idempotency**: Atomic reservation, cryptographic payload hashing, and cached replay protection (`X-Idempotent-Replay: true`).
-7. **Interactive OpenAPI / Swagger Documentation**: Full interactive API sandbox available out-of-the-box at `/docs/api`.
+## Local setup
 
----
+Requirements: PHP 8.2+ with PDO SQLite (or PostgreSQL), mbstring, XML, curl, and Composer.
 
-## 📐 System Architecture
-
-```mermaid
-flowchart TD
-    Client["Client / Third-Party Fintech App"] -->|HTTPS + X-Idempotency-Key| ApiGateway["API Gateway (Laravel 12)"]
-
-    subgraph SecurityLayer ["Security, Auth & Fraud Layer"]
-        ApiGateway --> Auth["Tenant Authentication (SHA-256 API Key)"]
-        Auth --> IdemCheck{"Idempotency Record Exists?"}
-        IdemCheck -->|Completed & Hash Matches| CachedResponse["⚡ Return 200 (X-Idempotent-Replay: true)"]
-        IdemCheck -->|Payload Tampered| ConflictError["❌ Return 422 Validation Conflict"]
-        IdemCheck -->|New Request| FraudShield["🛡️ Real-Time Fraud & Velocity Rules Engine"]
-        FraudShield -->|Velocity Spike / AML Breach| SecurityAlert["🚨 403 Forbidden Security Alert"]
-    end
-
-    FraudShield --> Router{"Transaction Type"}
-
-    subgraph EngineScope ["Institutional Double-Entry Engine"]
-        Router -->|P2P Transfer| P2PAction["TransferFundsAction"]
-        Router -->|Pre-Auth / Escrow| HoldAction["CreateHoldAction / CaptureHoldAction"]
-        Router -->|Multi-Currency| FXAction["ExchangeCurrencyAction (Dual Journals)"]
-
-        P2PAction & HoldAction & FXAction --> ACIDTx["Database Transaction (ACID Isolation)"]
-        ACIDTx --> LockAsc["Deterministic Lock: sort(account_ids) -> lockForUpdate()"]
-        LockAsc --> ValidateRules["Check Overdraft & Liquidity Limits"]
-        ValidateRules --> WriteJournals["Commit Journal & Balanced Ledger Entries (Debit == Credit)"]
-        WriteJournals --> WriteAudit["Record Immutable Audit Trail"]
-    end
-
-    ACIDTx --> DomainEvents["Dispatch Domain Events"]
-    DomainEvents --> Queue["Redis Queue / Laravel Horizon"]
-    Queue --> WebhookJob["Dispatch Outgoing Webhook (HMAC-SHA256 Signature)"]
-```
-
----
-
-## 🚀 Key Engineering Features
-
-### 1. Two-Phase Escrow & Pre-Authorizations (Holds)
-Supports pre-authorizing customer funds before a service is completed:
-- `POST /api/v1/holds`: Freezes customer funds and moves them to an Escrow holding vault.
-- `POST /api/v1/holds/{id}/capture`: Settles the payment to the merchant. If the merchant captures less than the held amount, the remainder is **automatically refunded** to the customer's available balance!
-- `POST /api/v1/holds/{id}/void`: Releases the entire hold and returns funds immediately.
-
-### 2. Multi-Currency FX Engine
-Performs real-time currency conversions between USD, EUR, SAR, GBP:
-- Manages dynamic exchange rates with configurable spread fees (`GET /api/v1/exchange-rates`).
-- Employs a dual-journal architecture ensuring zero balance drift across currency boundaries.
-
-### 3. Real-Time Fraud & Anomaly Shield
-Evaluates transfers against heuristic rules:
-- **Velocity Rule**: Flags accounts attempting more than 5 transfers within 60 seconds.
-- **Threshold Rule**: High-value transactions exceeding $500,000.00 require secondary compliance approval.
-- **Circular Flow Rule**: Disallows transfers where source and destination accounts are identical.
-
-### 4. Interactive OpenAPI 3.0 Documentation (Swagger)
-ApexLedger automatically exposes an interactive API documentation portal powered by **Dedoc Scramble** at `/docs/api`. Developers and recruiters can explore schemas and test endpoints directly from the browser.
-
----
-
-## 🧪 Automated Test Suite (21 Tests, 87 Assertions &bull; 100% Pass)
-
-Execute the full suite:
-```bash
-php vendor/bin/pest
-```
-
-```text
-   PASS  Tests\Unit\ExampleTest
-   PASS  Tests\Feature\Api\LedgerApiTest
-   PASS  Tests\Feature\ExampleTest
-   PASS  Tests\Feature\Ledger\DeadlockPreventionAndLockOrderingTest
-   PASS  Tests\Feature\Ledger\DoubleEntryIntegrityTest
-   PASS  Tests\Feature\Ledger\EscrowHoldAndReleaseTest
-   PASS  Tests\Feature\Ledger\FraudDetectionRulesTest
-   PASS  Tests\Feature\Ledger\HighConcurrencyTransferSimulationTest
-   PASS  Tests\Feature\Ledger\IdempotencyMiddlewareTest
-   PASS  Tests\Feature\Ledger\MultiCurrencyExchangeTest
-   PASS  Tests\Feature\Ledger\OverdraftAndLiquidityTest
-
-Tests:    21 passed (87 assertions)
-Duration: 2.12s
-```
-
----
-
-## ⚡ Quick Start & Docker Deployment
-
-### Local Development
-```bash
-# 1. Clone the repository
+```sh
 git clone https://github.com/iamyoussef2005/apex.git
 cd apex
-
-# 2. Install dependencies
 composer install
+```
 
-# 3. Setup environment and migrations
-cp .env.example .env
+Copy `.env.example` to `.env` (`cp` on Unix, `Copy-Item` in PowerShell), then:
+
+```sh
 php artisan key:generate
-php artisan migrate:fresh --seed
-
-# 4. Start the local server
+php -r "is_file('database/database.sqlite') || touch('database/database.sqlite');"
+php artisan migrate --seed
 php artisan serve
 ```
 
-### Docker Microservices Stack
-```bash
-docker-compose up -d --build
-```
-This provisions:
-- **PHP 8.2-FPM** Application Container
-- **PostgreSQL 16** Database
-- **Redis 7** Queue & Cache
-- **Nginx** Reverse Proxy
+Set `LEDGER_DEMO_ENABLED=true` in `.env` to open the local dashboard at `http://127.0.0.1:8000`. The demo is disabled by default and refuses to run in production. Each browser session gets a separate synthetic tenant, created automatically on its first visit. Use only synthetic data in this local environment.
 
----
+The seed prints a newly generated demo API key. Running the seed again preserves existing journals and balances. To test webhooks and expiry processing, run these in separate terminals:
 
-## 📖 Live Endpoints Quick Reference
-
-| Method | Endpoint | Description |
-| :--- | :--- | :--- |
-| `GET` | `/docs/api` | **Interactive OpenAPI / Swagger Documentation** |
-| `GET` | `/api/v1/metrics` | **Prometheus & Observability Metrics** |
-| `POST` | `/api/v1/tenants` | Onboard new tenant & issue API Key |
-| `GET/POST` | `/api/v1/accounts` | List or create institutional & wallet accounts |
-| `POST` | `/api/v1/transfers` | Execute double-entry idempotent transfer |
-| `POST` | `/api/v1/deposits` | Deposit funds from clearing accounts |
-| `POST` | `/api/v1/withdrawals` | Withdraw funds to clearing accounts |
-| `POST` | `/api/v1/holds` | Pre-authorize funds in Escrow |
-| `POST` | `/api/v1/holds/{id}/capture` | Capture hold & disburse to merchant |
-| `POST` | `/api/v1/holds/{id}/void` | Void hold & refund customer |
-| `GET/POST` | `/api/v1/exchange-rates` | Manage FX pairs & convert cross-currency |
-| `GET` | `/api/v1/audit/ledger` | Run global mathematical ledger invariant audit |
-
----
-
-## 💼 LinkedIn Post Template (Copy & Share)
-
-```text
-🚀 Elevating Backend Engineering: How I built an Enterprise Double-Entry Ledger, Escrow & FX Engine in Laravel 12.
-
-Handling financial transactions in distributed systems is notoriously difficult. A simple network drop or simultaneous concurrent request can cause double-spending, circular wait deadlocks, or accounting balance drift.
-
-To showcase institutional banking architecture, I built ApexLedger:
-
-🔥 Key Highlights:
-1️⃣ Two-Phase Commit Escrow (Holds):
-Implemented Pre-Authorization, Capture, and Void mechanics (similar to Stripe & Uber). If a merchant partially captures a held amount, the remainder is automatically returned to the customer's available balance.
-
-2️⃣ Deterministic Lock Ordering:
-Solved the circular wait deadlock problem by sorting participating account UUIDs in ascending order before acquiring `lockForUpdate()`.
-
-3️⃣ Multi-Currency FX Engine:
-Real-time currency exchange (USD, EUR, SAR, GBP) with dual balanced double-entry journals ensuring zero currency drift.
-
-4️⃣ Real-Time Fraud & Anomaly Shield:
-Heuristic rule engine blocking rapid velocity spikes (>5 tx/min), self-transfers, and unverified large amounts with instant 403 Security Alerts.
-
-5️⃣ Zero-Config OpenAPI 3.0 Documentation:
-Self-generating interactive API documentation powered by Dedoc Scramble accessible at `/docs/api`.
-
-🛠️ Tech Stack: Laravel 12, PHP 8.2 (Strict Types), Pest PHP (21 tests, 87 assertions), PostgreSQL, Redis, Docker, Chart.js.
-
-Check out the repository, architecture diagrams, and test suite:
-👉 [Link to GitHub Repository]
-
-#Laravel #PHP #Fintech #SystemDesign #SoftwareEngineering #CleanCode #Banking #Docker #WebDevelopment
+```sh
+php artisan queue:work --queue=webhooks,default
+php artisan schedule:work
 ```
 
----
+The dashboard uses local CSS and vanilla JavaScript, with system fonts. It does not load CDN assets or require an npm build. The Vite scaffold remains available for future frontend work.
 
-## 📜 License
-This project is open-source under the [MIT License](LICENSE).
+## Try the interactive demo
+
+The overview has a guided three-step tour:
+
+1. Transfer **USD 75** from Alice to Bob. Inspect the journal to see the credit and matching debit.
+2. Reserve **USD 200**, then capture **USD 150** for Northstar Hotel. The remaining **USD 50** returns to Alice automatically, in its own journal.
+3. Exchange **USD 100** to Bob's EUR wallet. Review the live server quote and fee before committing, then inspect both currency legs.
+
+The journal explorer supports description/reference search and type filters. Accounts have statements showing the latest 50 entries. The insufficient-funds example demonstrates rejection without moving money. **Reset demo** restores only your session's opening balances and clears its synthetic history; it cannot reset the seeded API tenant or another session. Browser mutations send idempotency keys and require CSRF protection.
+
+The sandbox uses HTTP results rather than WebSockets and queues no broadcast or webhook jobs. Sessions are intentionally local-only; this is not yet a hosted public demo. It can be used with either SQLite or PostgreSQL.
+
+## Explore the API
+
+Interactive documentation: `http://127.0.0.1:8000/docs/api` in the local environment.
+
+1. `POST /api/v1/tenants` with `{"name":"Demo Payments"}` to receive an API key once.
+2. Send it as `X-Api-Key` on ledger requests.
+3. Create two USD asset accounts and a USD clearing account. For synthetic funding, enable overdraft on the clearing account with an explicit limit.
+4. Deposit from the clearing account and transfer between wallets, using a new `X-Idempotency-Key` for each intended operation.
+5. Repeat the exact transfer request with the same key. It returns the same body with `X-Idempotent-Replay: true` without transferring again.
+6. Inspect account statements and `/api/v1/audit/ledger`.
+
+| Operation | Endpoint |
+| --- | --- |
+| Create/list accounts | `POST / GET /api/v1/accounts` |
+| Account details / statement | `GET /api/v1/accounts/{id}` / `GET /api/v1/accounts/{id}/statement` |
+| Money movement | `POST /api/v1/deposits`, `/withdrawals`, `/transfers` |
+| Reserve funds | `POST /api/v1/holds` |
+| Settle / release reservation | `POST /api/v1/holds/{id}/capture`, `/void` |
+| FX catalog / conversion | `GET /api/v1/exchange-rates`, `POST /api/v1/exchange-rates/convert` |
+| Audit | `GET /api/v1/audit/ledger`, `/api/v1/audit/accounts/{id}` |
+| Tenant metrics | `GET /api/v1/metrics` |
+
+Amounts are integers in minor units: `1250` represents USD 12.50. The demo currencies use two decimal places. FX fee collection uses `fee_account_id`, an asset wallet in the source currency. This replaces the original `revenue_account_id` argument. Shared rate changes require the tenant setting `manage_exchange_rates=true`, assigned by an operator rather than tenant onboarding.
+
+A standalone PowerShell API walkthrough is available in `test_all_apis.ps1` after starting and seeding the local application.
+
+## Verification
+
+```sh
+php vendor/bin/pest --compact
+php vendor/bin/pint --test
+composer audit
+```
+
+The default suite uses in-memory SQLite. The PostgreSQL suite also launches independent PHP processes and deliberately holds locks to test contention:
+
+```sh
+php vendor/bin/pest -c phpunit.pgsql.xml --compact
+```
+
+Use a disposable PostgreSQL database named `apex_test`, user `apex_test`, at `127.0.0.1:55432`. Set `DB_PASSWORD` when needed. The tests recreate tables in that database. Windows XAMPP installations may need `php -d extension=php_pdo_pgsql.dll` instead of `php`.
+
+The PostgreSQL scenarios cover competing spends, capture versus void, concurrent HTTP retries, and opposing transfers. The shared suite covers tenant boundaries, rollback of partial operations, expired reservations, fee conservation, decimal rounding, webhook timing, and signatures. CI runs both databases, Pint, and the dependency audit.
+
+## Docker development stack
+
+The Compose stack includes PHP-FPM, Nginx, PostgreSQL, Redis, a webhook worker, and a scheduler. Only the web port is published, on localhost.
+
+1. Copy `.env.example` to `.env`.
+2. Set `APP_KEY` to a Laravel key. If PHP/Composer are installed locally, use `php artisan key:generate`. Alternatively build the app, run `docker compose run --rm --no-deps app php artisan key:generate --show`, and copy the returned key into `.env`.
+3. Set `LEDGER_DEMO_ENABLED=true` for the synthetic local dashboard.
+4. Run:
+
+```sh
+docker compose build
+docker compose up -d postgres redis
+docker compose run --rm app php artisan migrate --seed --force
+docker compose up -d
+```
+
+Open `http://localhost:8000`. Source files are baked into images; rebuild after changing code. Compose is a local development configuration, not a production deployment template.
+
+## Project map
+
+- `app/Domains/Ledger`: actions, DTOs, enums, models, auditing, fraud rules.
+- `app/Http`: tenant authentication, ownership checks, idempotency, API controllers.
+- `app/Jobs` and `app/Listeners`: webhook delivery after commit.
+- `database`: schema and repeatable demo initialization.
+- `tests/Concurrency`: PostgreSQL contention tests with independent processes.
+- `docs/architecture.md`: design decisions, limits, and next steps.

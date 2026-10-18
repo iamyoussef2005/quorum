@@ -13,12 +13,12 @@ use Illuminate\Support\Facades\Route;
 
 // Public Tenant Onboarding & System Observability
 Route::post('/v1/tenants', [TenantController::class, 'store'])->name('tenants.store');
-Route::get('/v1/metrics', [MetricsController::class, 'index'])->name('metrics.index');
 
 // Authenticated & Idempotency Protected Ledger Engine Routes
 Route::prefix('v1')
-    ->middleware(['tenant.auth', 'idempotency'])
+    ->middleware(['tenant.auth', 'tenant.resources', 'idempotency'])
     ->group(function () {
+        Route::get('/metrics', [MetricsController::class, 'index'])->name('metrics.index');
         // Accounts & Statements
         Route::get('/accounts', [AccountController::class, 'index'])->name('accounts.index');
         Route::post('/accounts', [AccountController::class, 'store'])->name('accounts.store');

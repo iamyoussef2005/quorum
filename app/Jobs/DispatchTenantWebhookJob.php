@@ -59,7 +59,9 @@ class DispatchTenantWebhookJob implements ShouldQueue
                     'X-Apex-Event' => $this->event,
                     'X-Apex-Delivery-Id' => $delivery->id,
                 ])
-                ->post($tenant->webhook_url, $this->payload);
+                ->withOptions(['allow_redirects' => false])
+                ->withBody($jsonPayload, 'application/json')
+                ->post($tenant->webhook_url);
 
             $delivery->update([
                 'status' => $response->successful() ? 'success' : 'failed',

@@ -12,7 +12,7 @@ return new class extends Migration
             $table->uuid('id')->primary();
             $table->uuid('tenant_id')->nullable()->index();
             $table->string('event', 64)->index();
-            $table->nullableMorphs('auditable');
+            $table->nullableUuidMorphs('auditable');
             $table->string('actor_id')->nullable();
             $table->string('ip_address', 45)->nullable();
             $table->string('user_agent')->nullable();

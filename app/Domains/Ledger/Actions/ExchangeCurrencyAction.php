@@ -6,8 +6,10 @@ namespace App\Domains\Ledger\Actions;
 
 use App\Domains\Ledger\DTOs\EntryData;
 use App\Domains\Ledger\DTOs\JournalData;
+use App\Domains\Ledger\Enums\AccountType;
 use App\Domains\Ledger\Enums\EntryDirection;
 use App\Domains\Ledger\Enums\JournalType;
+use App\Domains\Ledger\Exceptions\TenantMismatchException;
 use App\Domains\Ledger\Models\Account;
 use App\Domains\Ledger\Models\ExchangeRate;
 use Illuminate\Support\Facades\DB;
@@ -26,7 +28,7 @@ class ExchangeCurrencyAction
         Account $destinationAccount,
         Account $clearingSourceAccount,
         Account $clearingTargetAccount,
-        ?Account $revenueAccount,
+        ?Account $feeAccount,
         int $sourceAmount,
         ?string $idempotencyKey = null,
         ?string $description = null
@@ -40,12 +42,33 @@ class ExchangeCurrencyAction
 
         $conversion = ExchangeRate::convert($fromCurrency, $toCurrency, $sourceAmount);
 
+        $accounts = array_filter([$sourceAccount, $destinationAccount, $clearingSourceAccount, $clearingTargetAccount, $feeAccount]);
+        if (count(array_unique(array_map(fn ($a) => $a->id, $accounts))) !== count($accounts)) {
+            throw new \InvalidArgumentException('FX roles require distinct accounts.');
+        }
+        foreach ($accounts as $account) {
+            if ($account->tenant_id !== $sourceAccount->tenant_id) {
+                throw new TenantMismatchException;
+            }
+            if ($account->type !== AccountType::ASSET) {
+                throw new \InvalidArgumentException('FX settlement requires asset accounts, including the fee wallet.');
+            }
+        }
+        if ($conversion['fee_amount'] > 0 && ! $feeAccount) {
+            throw new \InvalidArgumentException('A fee wallet is required when the exchange rate charges a fee.');
+        }
+        if ($clearingSourceAccount->currency !== $sourceAccount->currency
+            || $clearingTargetAccount->currency !== $destinationAccount->currency
+            || ($feeAccount && $feeAccount->currency !== $sourceAccount->currency)) {
+            throw new \InvalidArgumentException('FX clearing and fee wallets must match the currency of their leg.');
+        }
+
         return DB::transaction(function () use (
             $sourceAccount,
             $destinationAccount,
             $clearingSourceAccount,
             $clearingTargetAccount,
-            $revenueAccount,
+            $feeAccount,
             $sourceAmount,
             $conversion,
             $fromCurrency,
@@ -53,34 +76,28 @@ class ExchangeCurrencyAction
             $idempotencyKey,
             $description
         ) {
+            Account::whereIn('id', array_map(fn ($a) => $a->id, array_filter([
+                $sourceAccount, $destinationAccount, $clearingSourceAccount, $clearingTargetAccount, $feeAccount,
+            ])))->orderBy('id')->lockForUpdate()->get();
+
+            $sourceEntries = [
+                new EntryData($sourceAccount->id, $sourceAmount, EntryDirection::CREDIT, ['role' => 'fx_source']),
+                new EntryData($clearingSourceAccount->id, $conversion['net_base_amount'], EntryDirection::DEBIT, ['role' => 'fx_clearing_source']),
+            ];
+            if ($conversion['fee_amount'] > 0) {
+                $sourceEntries[] = new EntryData($feeAccount->id, $conversion['fee_amount'], EntryDirection::DEBIT, ['role' => 'fx_fee_wallet']);
+            }
             // Leg 1: Source Currency Journal (USD)
             // Alice Account is Credited (funds deducted), Clearing Source is Debited (funds absorbed)
             $sourceJournal = $this->createJournalAction->execute(new JournalData(
                 tenantId: $sourceAccount->tenant_id,
                 type: JournalType::TRANSFER,
                 currency: $fromCurrency,
-                entries: [
-                    new EntryData($sourceAccount->id, $sourceAmount, EntryDirection::CREDIT, ['role' => 'fx_source']),
-                    new EntryData($clearingSourceAccount->id, $sourceAmount, EntryDirection::DEBIT, ['role' => 'fx_clearing_source']),
-                ],
+                entries: $sourceEntries,
                 description: $description ?? "FX Out: {$sourceAmount} {$fromCurrency} -> {$conversion['target_amount']} {$toCurrency}",
-                idempotencyKey: $idempotencyKey ? "{$idempotencyKey}-src" : null,
+                idempotencyKey: $idempotencyKey ? hash('sha256', $idempotencyKey).'-src' : null,
                 metadata: ['fx_rate' => $conversion['rate'], 'fx_fee' => $conversion['fee_amount']]
             ));
-
-            // Optional Fee Journal: Debit Clearing Asset, Credit Platform Revenue
-            if ($conversion['fee_amount'] > 0 && $revenueAccount) {
-                $this->createJournalAction->execute(new JournalData(
-                    tenantId: $sourceAccount->tenant_id,
-                    type: JournalType::FEE,
-                    currency: $fromCurrency,
-                    entries: [
-                        new EntryData($clearingSourceAccount->id, $conversion['fee_amount'], EntryDirection::DEBIT, ['role' => 'fx_fee_clearing']),
-                        new EntryData($revenueAccount->id, $conversion['fee_amount'], EntryDirection::CREDIT, ['role' => 'fx_fee_revenue']),
-                    ],
-                    description: "Platform FX conversion fee"
-                ));
-            }
 
             // Leg 2: Destination Currency Journal (EUR)
             // Clearing Target is Credited (funds disbursed), Destination Account is Debited (funds received)
@@ -93,7 +110,7 @@ class ExchangeCurrencyAction
                     new EntryData($destinationAccount->id, $conversion['target_amount'], EntryDirection::DEBIT, ['role' => 'fx_destination']),
                 ],
                 description: $description ?? "FX In: {$conversion['target_amount']} {$toCurrency} (Rate: {$conversion['rate']})",
-                idempotencyKey: $idempotencyKey ? "{$idempotencyKey}-dst" : null,
+                idempotencyKey: $idempotencyKey ? hash('sha256', $idempotencyKey).'-dst' : null,
                 metadata: ['linked_journal' => $sourceJournal->id]
             ));
 

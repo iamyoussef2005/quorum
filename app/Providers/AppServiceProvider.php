@@ -19,9 +19,6 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        \Illuminate\Support\Facades\Event::listen(
-            \App\Domains\Ledger\Events\JournalCommittedEvent::class,
-            \App\Listeners\SendJournalCommittedWebhook::class
-        );
+        // Laravel discovers listeners in app/Listeners automatically.
     }
 }

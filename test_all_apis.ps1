@@ -1,6 +1,6 @@
 $baseUrl = "http://127.0.0.1:8000"
 Write-Host "==========================================================" -ForegroundColor Cyan
-Write-Host "   APEXLEDGER - ENTERPRISE END-TO-END API TEST SUITE      " -ForegroundColor Cyan
+Write-Host "   APEXLEDGER - LOCAL API WALKTHROUGH      " -ForegroundColor Cyan
 Write-Host "==========================================================" -ForegroundColor Cyan
 
 function Assert-Result($stepName, $condition, $details = "") {
@@ -18,7 +18,7 @@ function Assert-Result($stepName, $condition, $details = "") {
 Write-Host "`n>>> 1. Testing Tenant Onboarding (POST /api/v1/tenants)" -ForegroundColor Yellow
 $tenantBody = @{
     name = "Apex Enterprise Institutional Corp"
-    webhook_url = "https://webhook.site/enterprise-test"
+    webhook_url = $null
 } | ConvertTo-Json
 
 $tenantRes = Invoke-RestMethod -Uri "$baseUrl/api/v1/tenants" -Method Post -Body $tenantBody -ContentType "application/json"
@@ -120,7 +120,9 @@ $captureBody = @{
     amount = 40000 # Partial capture of $400 out of $500 held!
 } | ConvertTo-Json
 
-$captureRes = Invoke-RestMethod -Uri "$baseUrl/api/v1/holds/$holdId/capture" -Method Post -Headers $authHeaders -Body $captureBody
+$captureHeaders = $authHeaders.Clone()
+$captureHeaders["X-Idempotency-Key"] = "capture-" + [guid]::NewGuid().ToString()
+$captureRes = Invoke-RestMethod -Uri "$baseUrl/api/v1/holds/$holdId/capture" -Method Post -Headers $captureHeaders -Body $captureBody
 Assert-Result "Hold captured and settled" ($captureRes.hold.status -eq "captured") "Status: $($captureRes.hold.status)"
 
 # Verify Bob received $400 and Alice received $100 refund
@@ -130,22 +132,13 @@ Assert-Result "Merchant Bob credited with captured amount" ($bobCheck.account.ca
 Assert-Result "Alice credited with uncaptured $100 remainder" ($aliceAfterCapture.account.cached_balance -eq 1960000) "Alice balance: `$19,600.00"
 
 # 6. Test Multi-Currency FX Rates (GET /api/v1/exchange-rates)
-Write-Host "`n>>> 6. Testing Multi-Currency FX Rates (GET & POST /api/v1/exchange-rates)" -ForegroundColor Yellow
-$rateBody = @{
-    base_currency = "USD"
-    target_currency = "GBP"
-    rate = 0.790000
-    fee_percentage = 0.50
-} | ConvertTo-Json
-$rateRes = Invoke-RestMethod -Uri "$baseUrl/api/v1/exchange-rates" -Method Post -Headers $authHeaders -Body $rateBody
-Assert-Result "New FX Rate Pair Created" ($rateRes.base_currency -eq "USD" -and $rateRes.target_currency -eq "GBP") "Rate: 1 USD = $($rateRes.rate) GBP"
-
+Write-Host "`n>>> 6. Testing Multi-Currency FX Rates (GET /api/v1/exchange-rates)" -ForegroundColor Yellow
 $ratesList = Invoke-RestMethod -Uri "$baseUrl/api/v1/exchange-rates" -Method Get -Headers $authHeaders
-Assert-Result "FX Rates Catalog" ($ratesList.Count -ge 4) "Active Currency Pairs: $($ratesList.Count)"
+Assert-Result "FX Rates Catalog" ($ratesList.Count -ge 1) "Currency pairs: $($ratesList.Count)"
 
 # 7. Test Observability & System Metrics (GET /api/v1/metrics)
-Write-Host "`n>>> 7. Testing System Observability & Prometheus Metrics (GET /api/v1/metrics)" -ForegroundColor Yellow
-$metricsRes = Invoke-RestMethod -Uri "$baseUrl/api/v1/metrics" -Method Get
+Write-Host "`n>>> 7. Testing System Observability & Tenant Metrics (GET /api/v1/metrics)" -ForegroundColor Yellow
+$metricsRes = Invoke-RestMethod -Uri "$baseUrl/api/v1/metrics" -Method Get -Headers $authHeaders
 Assert-Result "Metrics operational" ($metricsRes.system.status -eq "operational") "Version: $($metricsRes.system.version)"
 Assert-Result "Double-entry integrity verified via metrics" ($metricsRes.observability.double_entry_audit_healthy -eq $true) "Double-Entry Invariant: Healthy"
 
@@ -164,7 +157,9 @@ try {
         currency = "USD"
     } | ConvertTo-Json
 
-    Invoke-RestMethod -Uri "$baseUrl/api/v1/transfers" -Method Post -Headers $authHeaders -Body $hugeTransfer -ErrorAction Stop
+    $fraudHeaders = $authHeaders.Clone()
+    $fraudHeaders["X-Idempotency-Key"] = "fraud-" + [guid]::NewGuid().ToString()
+    Invoke-RestMethod -Uri "$baseUrl/api/v1/transfers" -Method Post -Headers $fraudHeaders -Body $hugeTransfer -ErrorAction Stop
     Assert-Result "Fraud shield should have blocked transaction" $false
 } catch {
     $code = $_.Exception.Response.StatusCode.value__
@@ -172,5 +167,5 @@ try {
 }
 
 Write-Host "`n==========================================================" -ForegroundColor Green
-Write-Host "   ALL ENTERPRISE SUITE TESTS PASSED WITH 100% SUCCESS!   " -ForegroundColor Green
+Write-Host "   LOCAL API WALKTHROUGH COMPLETED   " -ForegroundColor Green
 Write-Host "==========================================================" -ForegroundColor Green

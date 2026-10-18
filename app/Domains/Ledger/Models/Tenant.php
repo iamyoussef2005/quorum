@@ -35,8 +35,8 @@ class Tenant extends Model
 
     public static function createWithApiKey(string $name, ?string $webhookUrl = null): array
     {
-        $plainApiKey = 'ak_' . Str::random(32);
-        $webhookSecret = 'whsec_' . Str::random(32);
+        $plainApiKey = 'ak_'.Str::random(32);
+        $webhookSecret = 'whsec_'.Str::random(32);
 
         $tenant = static::create([
             'name' => $name,

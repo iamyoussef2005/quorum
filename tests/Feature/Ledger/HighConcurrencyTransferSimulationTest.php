@@ -13,7 +13,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 
 uses(RefreshDatabase::class);
 
-test('multiple rapid transfers preserve absolute mathematical double-entry integrity', function () {
+test('sequential transfer batches preserve double-entry integrity within velocity limits', function () {
     $transferAction = app(TransferFundsAction::class);
     $depositAction = app(DepositFundsAction::class);
     $auditor = app(LedgerAuditor::class);
@@ -54,6 +54,9 @@ test('multiple rapid transfers preserve absolute mathematical double-entry integ
     $amountPerTransfer = 10_000; // $100 per transfer
 
     for ($i = 1; $i <= $iterations; $i++) {
+        if ($i % 5 === 1) {
+            $this->travel(61)->seconds();
+        }
         $transferAction->execute(new TransferData(
             tenantId: null,
             sourceAccountId: $alice->id,

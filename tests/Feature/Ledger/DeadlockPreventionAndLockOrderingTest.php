@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Domains\Ledger\Actions\CreateJournalAction;
+use App\Domains\Ledger\Actions\DepositFundsAction;
 use App\Domains\Ledger\DTOs\EntryData;
 use App\Domains\Ledger\DTOs\JournalData;
 use App\Domains\Ledger\Enums\AccountStatus;
@@ -46,7 +47,7 @@ test('bidirectional concurrent transaction pattern executes safely without lock 
         'cached_balance' => 0,
     ]);
 
-    $depositAction = app(\App\Domains\Ledger\Actions\DepositFundsAction::class);
+    $depositAction = app(DepositFundsAction::class);
     $depositAction->execute($acc1, $clearing, 500_000);
     $depositAction->execute($acc2, $clearing, 500_000);
 

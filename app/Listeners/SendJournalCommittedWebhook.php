@@ -13,7 +13,7 @@ class SendJournalCommittedWebhook
     {
         $journal = $event->journal;
 
-        if (! $journal->tenant_id) {
+        if (! $journal->tenant_id || ! $journal->tenant?->webhook_url) {
             return;
         }
 

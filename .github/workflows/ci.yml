@@ -1,37 +1,35 @@
-name: ApexLedger CI Pipeline
-
+name: ApexLedger CI
 on:
   push:
-    branches: [ master, main ]
+    branches: [main, master, 'codex/**']
   pull_request:
-    branches: [ master, main ]
 
 jobs:
-  fintech-tests:
-    name: Run Pest Concurrency & Double-Entry Invariant Tests
+  tests:
     runs-on: ubuntu-latest
-
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: apex_test
+          POSTGRES_USER: apex_test
+          POSTGRES_PASSWORD: apex_test
+        ports: ['55432:5432']
+        options: >-
+          --health-cmd "pg_isready -U apex_test -d apex_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
-      - name: Checkout Code
-        uses: actions/checkout@v4
-
-      - name: Setup PHP Environment
-        uses: shivammathur/setup-php@v2
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.2'
-          extensions: mbstring, pdo, pdo_sqlite, bcmath, intl
-          coverage: pcov
-
-      - name: Install Composer Dependencies
-        run: composer install --prefer-dist --no-interaction --optimize-autoloader
-
-      - name: Setup Environment
-        run: |
-          cp .env.example .env
-          php artisan key:generate
-
-      - name: Check Code Quality (Laravel Pint)
-        run: ./vendor/bin/pint --test
-
-      - name: Execute Pest Test Suite (100% Pass Required)
-        run: php vendor/bin/pest
+          extensions: mbstring, pdo_sqlite, pdo_pgsql, bcmath, intl
+          coverage: none
+      - run: composer install --prefer-dist --no-interaction
+      - run: cp .env.example .env
+      - run: php vendor/bin/pint --test
+      - run: php vendor/bin/pest --compact
+      - run: php vendor/bin/pest -c phpunit.pgsql.xml --compact
+        env:
+          DB_PASSWORD: apex_test
+      - run: composer audit

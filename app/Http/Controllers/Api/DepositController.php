@@ -15,8 +15,8 @@ class DepositController extends Controller
     public function store(Request $request, DepositFundsAction $depositAction): JsonResponse
     {
         $validated = $request->validate([
-            'account_id' => ['required', 'uuid', 'exists:accounts,id'],
-            'clearing_account_id' => ['required', 'uuid', 'different:account_id', 'exists:accounts,id'],
+            'account_id' => ['required', 'uuid', $this->tenantAccountRule($request)],
+            'clearing_account_id' => ['required', 'uuid', 'different:account_id', $this->tenantAccountRule($request)],
             'amount' => ['required', 'integer', 'min:1'],
             'description' => ['nullable', 'string', 'max:255'],
             'metadata' => ['nullable', 'array'],

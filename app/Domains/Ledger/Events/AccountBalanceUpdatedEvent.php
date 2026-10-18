@@ -25,8 +25,14 @@ class AccountBalanceUpdatedEvent implements ShouldBroadcast
     public function broadcastOn(): array
     {
         return [
-            new Channel('tenant.' . $this->account->tenant_id . '.account.' . $this->account->id),
+            new Channel('tenant.'.$this->account->tenant_id.'.account.'.$this->account->id),
         ];
+    }
+
+    public function broadcastWhen(): bool
+    {
+        // The isolated playground updates from HTTP results and has no socket subscribers.
+        return data_get($this->account->tenant?->settings, 'sandbox') !== true;
     }
 
     public function broadcastAs(): string

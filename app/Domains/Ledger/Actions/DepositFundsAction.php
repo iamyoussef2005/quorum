@@ -6,6 +6,7 @@ namespace App\Domains\Ledger\Actions;
 
 use App\Domains\Ledger\DTOs\EntryData;
 use App\Domains\Ledger\DTOs\JournalData;
+use App\Domains\Ledger\Enums\EntryDirection;
 use App\Domains\Ledger\Enums\JournalType;
 use App\Domains\Ledger\Models\Account;
 use App\Domains\Ledger\Models\Journal;
@@ -25,12 +26,12 @@ class DepositFundsAction
         array $metadata = []
     ): Journal {
         $destinationDirection = $destinationAccount->type->increasesWithDebit()
-            ? \App\Domains\Ledger\Enums\EntryDirection::DEBIT
-            : \App\Domains\Ledger\Enums\EntryDirection::CREDIT;
+            ? EntryDirection::DEBIT
+            : EntryDirection::CREDIT;
 
         $clearingDirection = $clearingAccount->type->increasesWithDebit()
-            ? \App\Domains\Ledger\Enums\EntryDirection::CREDIT
-            : \App\Domains\Ledger\Enums\EntryDirection::DEBIT;
+            ? EntryDirection::CREDIT
+            : EntryDirection::DEBIT;
 
         $journalData = new JournalData(
             tenantId: $destinationAccount->tenant_id,

@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace App\Http\Middleware;
 
 use App\Domains\Ledger\Models\IdempotencyRecord;
+use App\Domains\Ledger\Models\Tenant;
 use Closure;
-use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Symfony\Component\HttpFoundation\Response;
@@ -15,75 +15,60 @@ class IdempotencyMiddleware
 {
     public function handle(Request $request, Closure $next): Response
     {
-        $idempotencyKey = $request->header('X-Idempotency-Key') ?? $request->input('idempotency_key');
-
-        if (! $idempotencyKey || ! $request->isMethodSafe() === false) {
+        if ($request->isMethodSafe()) {
             return $next($request);
+        }
+        $key = $request->header('X-Idempotency-Key') ?? $request->input('idempotency_key');
+        if ($key === null) {
+            if ($request->routeIs('transfers.store', 'deposits.store', 'withdrawals.store', 'holds.store', 'holds.capture', 'holds.void', 'exchange-rates.convert', 'demo.*')) {
+                return response()->json(['error' => 'Provide an X-Idempotency-Key for monetary requests.'], 422);
+            }
+
+            return $next($request);
+        }
+        if (! is_string($key) || trim($key) === '' || strlen($key) > 128) {
+            return response()->json(['error' => 'Idempotency key must contain 1 to 128 characters.'], 422);
         }
 
         $tenantId = $request->attributes->get('tenant_id');
-        $payloadHash = hash('sha256', $request->getContent());
+        $hash = hash('sha256', $request->method()."\n".$request->getRequestUri()."\n".$request->getContent());
 
-        // Check or reserve idempotency key atomically
-        $record = DB::transaction(function () use ($tenantId, $idempotencyKey, $request, $payloadHash) {
-            $existing = IdempotencyRecord::query()
-                ->where('tenant_id', $tenantId)
-                ->where('key', $idempotencyKey)
-                ->lockForUpdate()
-                ->first();
+        // Serialize keyed requests per tenant. The result and all ledger writes commit
+        // together: a crash rolls both back, so no processing lease can get stranded.
+        return DB::transaction(function () use ($request, $next, $key, $tenantId, $hash) {
+            Tenant::whereKey($tenantId)->lockForUpdate()->firstOrFail();
+            $record = IdempotencyRecord::where('tenant_id', $tenantId)->where('key', $key)->first();
+            if ($record) {
+                if ($record->request_hash !== $hash) {
+                    return response()->json(['error' => 'Idempotency key was previously used with a different request payload.'], 422);
+                }
+                if ($record->status !== 'completed') {
+                    return response()->json(['error' => 'This idempotency key requires recovery before reuse.'], 409);
+                }
 
-            if ($existing) {
-                return $existing;
+                return response($record->response_payload['body'], $record->status_code)
+                    ->withHeaders($record->response_headers ?? [])
+                    ->header('X-Idempotent-Replay', 'true');
             }
 
-            return IdempotencyRecord::create([
+            $response = $next($request);
+            if ($response->isServerError()) {
+                // Do not commit any writes made before a returned 5xx response.
+                throw new \RuntimeException('Request failed before the idempotent transaction completed.');
+            }
+            IdempotencyRecord::create([
                 'tenant_id' => $tenantId,
-                'key' => $idempotencyKey,
+                'key' => $key,
                 'request_path' => $request->path(),
-                'request_hash' => $payloadHash,
-                'status' => 'processing',
-                'locked_until' => now()->addMinutes(2),
-                'expires_at' => now()->addDays(1),
-            ]);
-        });
-
-        if ($record->status === 'completed') {
-            if ($record->request_hash !== $payloadHash) {
-                return response()->json([
-                    'error' => 'Idempotency key was previously used with a different request payload.',
-                ], 422);
-            }
-
-            return response()->json($record->response_payload, $record->status_code, [
-                'X-Idempotent-Replay' => 'true',
-            ]);
-        }
-
-        if ($record->status === 'processing' && $record->wasRecentlyCreated === false) {
-            return response()->json([
-                'error' => 'A concurrent request with this idempotency key is already in progress.',
-            ], 409);
-        }
-
-        /** @var Response $response */
-        $response = $next($request);
-
-        // On successful completion, update idempotency record
-        if ($response->isSuccessful() || $response->isClientError()) {
-            $content = $response instanceof JsonResponse
-                ? $response->getData(true)
-                : json_decode($response->getContent() ?: '{}', true);
-
-            $record->update([
+                'request_hash' => $hash,
                 'status' => 'completed',
                 'status_code' => $response->getStatusCode(),
-                'response_payload' => $content,
+                'response_headers' => ['Content-Type' => $response->headers->get('Content-Type', 'application/json')],
+                'response_payload' => ['body' => $response->getContent()],
+                'expires_at' => now()->addDay(),
             ]);
-        } else {
-            // In case of 500 error, release the lock so client can retry
-            $record->delete();
-        }
 
-        return $response;
+            return $response;
+        });
     }
 }

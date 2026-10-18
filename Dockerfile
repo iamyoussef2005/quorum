@@ -1,42 +1,21 @@
-FROM php:8.2-fpm-alpine
+FROM php:8.2-fpm-alpine AS app
 
-# Install system dependencies
-RUN apk add --no-cache \
-    curl \
-    git \
-    libpq-dev \
-    libzip-dev \
-    zip \
-    unzip \
-    icu-dev \
-    oniguruma-dev
-
-# Install PHP extensions required for high-performance fintech ledger
-RUN docker-php-ext-install \
-    pdo \
-    pdo_mysql \
-    pdo_pgsql \
-    bcmath \
-    intl \
-    opcache
-
-# Install Redis extension
-RUN apk add --no-cache --virtual .build-deps $PHPIZE_DEPS \
+RUN apk add --no-cache libpq-dev libzip-dev icu-dev oniguruma-dev \
+    && docker-php-ext-install pdo_pgsql pdo_mysql bcmath intl mbstring opcache zip \
+    && apk add --no-cache --virtual .build-deps $PHPIZE_DEPS \
     && pecl install redis \
     && docker-php-ext-enable redis \
     && apk del .build-deps
 
-# Install Composer
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
-
 WORKDIR /var/www
-
 COPY . .
-
-RUN composer install --no-dev --optimize-autoloader --no-interaction
-
-RUN chown -R www-data:www-data /var/www/storage /var/www/bootstrap/cache
-
+RUN composer install --no-dev --optimize-autoloader --no-interaction \
+    && chown -R www-data:www-data storage bootstrap/cache
+USER www-data
 EXPOSE 9000
-
 CMD ["php-fpm"]
+
+FROM nginx:alpine AS web
+COPY docker/nginx/default.conf /etc/nginx/conf.d/default.conf
+COPY public /var/www/public

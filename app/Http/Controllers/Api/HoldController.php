@@ -18,8 +18,8 @@ class HoldController extends Controller
     public function store(Request $request, CreateHoldAction $createHoldAction): JsonResponse
     {
         $validated = $request->validate([
-            'source_account_id' => ['required', 'uuid', 'exists:accounts,id'],
-            'escrow_account_id' => ['required', 'uuid', 'different:source_account_id', 'exists:accounts,id'],
+            'source_account_id' => ['required', 'uuid', $this->tenantAccountRule($request)],
+            'escrow_account_id' => ['required', 'uuid', 'different:source_account_id', $this->tenantAccountRule($request)],
             'amount' => ['required', 'integer', 'min:1'],
             'expires_in_days' => ['nullable', 'integer', 'min:1', 'max:30'],
             'description' => ['nullable', 'string', 'max:255'],
@@ -53,7 +53,7 @@ class HoldController extends Controller
     public function capture(Hold $hold, Request $request, CaptureHoldAction $captureAction): JsonResponse
     {
         $validated = $request->validate([
-            'destination_account_id' => ['required', 'uuid', 'exists:accounts,id'],
+            'destination_account_id' => ['required', 'uuid', $this->tenantAccountRule($request)],
             'amount' => ['nullable', 'integer', 'min:1'],
         ]);
 

@@ -15,7 +15,7 @@ class TenantController extends Controller
     {
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
-            'webhook_url' => ['nullable', 'url'],
+            'webhook_url' => ['nullable', 'url:https', 'max:2048'],
         ]);
 
         $result = Tenant::createWithApiKey(

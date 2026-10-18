@@ -20,6 +20,8 @@ class ExchangeRateController extends Controller
 
     public function store(Request $request): JsonResponse
     {
+        abort_unless(data_get($request->attributes->get('tenant')->settings, 'manage_exchange_rates') === true, 403);
+
         $validated = $request->validate([
             'base_currency' => ['required', 'string', 'size:3'],
             'target_currency' => ['required', 'string', 'size:3', 'different:base_currency'],
@@ -46,11 +48,11 @@ class ExchangeRateController extends Controller
     public function exchange(Request $request, ExchangeCurrencyAction $exchangeAction): JsonResponse
     {
         $validated = $request->validate([
-            'source_account_id' => ['required', 'uuid', 'exists:accounts,id'],
-            'destination_account_id' => ['required', 'uuid', 'different:source_account_id', 'exists:accounts,id'],
-            'clearing_source_id' => ['required', 'uuid', 'exists:accounts,id'],
-            'clearing_target_id' => ['required', 'uuid', 'exists:accounts,id'],
-            'revenue_account_id' => ['nullable', 'uuid', 'exists:accounts,id'],
+            'source_account_id' => ['required', 'uuid', $this->tenantAccountRule($request)],
+            'destination_account_id' => ['required', 'uuid', 'different:source_account_id', $this->tenantAccountRule($request)],
+            'clearing_source_id' => ['required', 'uuid', $this->tenantAccountRule($request)],
+            'clearing_target_id' => ['required', 'uuid', $this->tenantAccountRule($request)],
+            'fee_account_id' => ['nullable', 'uuid', $this->tenantAccountRule($request)],
             'amount' => ['required', 'integer', 'min:1'],
             'description' => ['nullable', 'string', 'max:255'],
         ]);
@@ -59,7 +61,7 @@ class ExchangeRateController extends Controller
         $destination = Account::findOrFail($validated['destination_account_id']);
         $clearingSource = Account::findOrFail($validated['clearing_source_id']);
         $clearingTarget = Account::findOrFail($validated['clearing_target_id']);
-        $revenue = isset($validated['revenue_account_id']) ? Account::find($validated['revenue_account_id']) : null;
+        $revenue = isset($validated['fee_account_id']) ? Account::find($validated['fee_account_id']) : null;
         $idempotencyKey = $request->header('X-Idempotency-Key') ?? $request->input('idempotency_key');
 
         $result = $exchangeAction->execute(
@@ -67,7 +69,7 @@ class ExchangeRateController extends Controller
             destinationAccount: $destination,
             clearingSourceAccount: $clearingSource,
             clearingTargetAccount: $clearingTarget,
-            revenueAccount: $revenue,
+            feeAccount: $revenue,
             sourceAmount: $validated['amount'],
             idempotencyKey: $idempotencyKey,
             description: $validated['description'] ?? null

@@ -12,19 +12,19 @@ use App\Domains\Ledger\Models\WebhookDelivery;
 use App\Domains\Ledger\Services\LedgerAuditor;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Http\Request;
 
 class MetricsController extends Controller
 {
-    public function index(LedgerAuditor $auditor): JsonResponse
+    public function index(Request $request, LedgerAuditor $auditor): JsonResponse
     {
-        $totalJournals = Journal::count();
-        $totalVolume = (int) Journal::sum('amount');
-        $totalAccounts = Account::count();
-        $activeHolds = Hold::where('status', 'active')->count();
-        $heldVolume = (int) Hold::where('status', 'active')->sum('amount');
-        $pendingWebhooks = WebhookDelivery::where('status', 'pending')->count();
-        $audit = $auditor->auditGlobalLedger();
+        $tenantId = $request->attributes->get('tenant_id');
+        $totalJournals = Journal::where('tenant_id', $tenantId)->count();
+        $volumeByCurrency = Journal::where('tenant_id', $tenantId)->selectRaw('currency, SUM(amount) as amount_minor')->groupBy('currency')->pluck('amount_minor', 'currency');
+        $totalAccounts = Account::where('tenant_id', $tenantId)->where('status', 'active')->count();
+        $activeHolds = Hold::where('tenant_id', $tenantId)->where('status', 'active')->where('expires_at', '>', now())->count();
+        $pendingWebhooks = WebhookDelivery::where('tenant_id', $tenantId)->where('status', 'pending')->count();
+        $audit = $auditor->auditGlobalLedger($tenantId);
 
         return response()->json([
             'system' => [
@@ -34,17 +34,16 @@ class MetricsController extends Controller
                 'timestamp' => now()->toIso8601String(),
             ],
             'financial_metrics' => [
-                'total_volume_processed_cents' => $totalVolume,
-                'total_volume_processed_usd' => round($totalVolume / 100, 2),
+                'journal_volume_by_currency_minor' => $volumeByCurrency,
                 'total_journals_committed' => $totalJournals,
-                'total_ledger_entries' => LedgerEntry::count(),
+                'total_ledger_entries' => LedgerEntry::whereHas('journal', fn ($q) => $q->where('tenant_id', $tenantId))->count(),
                 'active_accounts' => $totalAccounts,
                 'active_escrow_holds' => $activeHolds,
-                'total_held_volume_cents' => $heldVolume,
+                'held_volume_by_currency_minor' => Hold::where('tenant_id', $tenantId)->where('status', 'active')->selectRaw('currency, SUM(amount) as amount_minor')->groupBy('currency')->pluck('amount_minor', 'currency'),
             ],
             'observability' => [
                 'pending_webhooks' => $pendingWebhooks,
-                'failed_webhooks' => WebhookDelivery::where('status', 'failed')->count(),
+                'failed_webhooks' => WebhookDelivery::where('tenant_id', $tenantId)->where('status', 'failed')->count(),
                 'double_entry_audit_healthy' => $audit['is_healthy'],
                 'unbalanced_journals_count' => $audit['unbalanced_count'],
             ],

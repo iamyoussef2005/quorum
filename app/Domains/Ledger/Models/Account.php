@@ -92,6 +92,7 @@ class Account extends Model
     public function canAfford(int $deductionAmount): bool
     {
         $minAllowedBalance = $this->allow_overdraft ? -$this->overdraft_limit : 0;
+
         return ($this->cached_balance - $deductionAmount) >= $minAllowedBalance;
     }
 }

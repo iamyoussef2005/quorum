@@ -45,8 +45,8 @@ class LedgerAuditor
         $totalJournals = $query->count();
 
         // Find unbalanced journals if any exist
-        $unbalanced = DB::table('ledger_entries')
-            ->join('journals', 'ledger_entries.journal_id', '=', 'journals.id')
+        $unbalanced = DB::table('journals')
+            ->leftJoin('ledger_entries', 'ledger_entries.journal_id', '=', 'journals.id')
             ->when($tenantId, fn ($q) => $q->where('journals.tenant_id', $tenantId))
             ->select(
                 'journals.id as journal_id',
@@ -54,8 +54,8 @@ class LedgerAuditor
                 DB::raw("SUM(CASE WHEN ledger_entries.direction = 'debit' THEN ledger_entries.amount ELSE 0 END) as total_debits"),
                 DB::raw("SUM(CASE WHEN ledger_entries.direction = 'credit' THEN ledger_entries.amount ELSE 0 END) as total_credits")
             )
-            ->groupBy('journals.id', 'journals.reference_id')
-            ->havingRaw('total_debits <> total_credits')
+            ->groupBy('journals.id', 'journals.reference_id', 'journals.amount')
+            ->havingRaw("COUNT(ledger_entries.id) < 2 OR SUM(CASE WHEN ledger_entries.direction = 'debit' THEN ledger_entries.amount ELSE 0 END) <> SUM(CASE WHEN ledger_entries.direction = 'credit' THEN ledger_entries.amount ELSE 0 END) OR SUM(CASE WHEN ledger_entries.direction = 'debit' THEN ledger_entries.amount ELSE 0 END) <> journals.amount")
             ->get();
 
         $isHealthy = $unbalanced->isEmpty();

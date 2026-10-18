@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-use App\Domains\Ledger\Enums\AccountStatus;
 use App\Domains\Ledger\Enums\AccountType;
 use App\Domains\Ledger\Models\Account;
 use App\Domains\Ledger\Models\Tenant;
@@ -50,6 +49,7 @@ test('full end-to-end ledger api flow works seamlessly', function () {
 
     // 4. Deposit $1,500.00 (150,000 cents)
     $depositResponse = $this->withHeaders(['X-Api-Key' => $apiKey])
+        ->withHeaders(['X-Idempotency-Key' => 'initial-deposit'])
         ->postJson('/api/v1/deposits', [
             'account_id' => $walletId,
             'clearing_account_id' => $clearingId,

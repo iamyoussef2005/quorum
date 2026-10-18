@@ -1,78 +1,99 @@
-version: '3.8'
-
 services:
   app:
     build:
       context: .
-      dockerfile: Dockerfile
-    container_name: apexledger-app
+      target: app
     restart: unless-stopped
-    working_dir: /var/www
-    volumes:
-      - .:/var/www
-    environment:
+    environment: &app-env
       APP_ENV: local
-      APP_DEBUG: 'true'
+      APP_DEBUG: 'false'
+      APP_KEY: ${APP_KEY:-}
+      APP_URL: http://localhost:8000
+      LEDGER_DEMO_ENABLED: ${LEDGER_DEMO_ENABLED:-false}
       DB_CONNECTION: pgsql
       DB_HOST: postgres
       DB_PORT: 5432
       DB_DATABASE: apexledger
       DB_USERNAME: apex_user
-      DB_PASSWORD: apex_password
+      DB_PASSWORD: ${DB_PASSWORD:-apex_local_only}
+      QUEUE_CONNECTION: redis
+      CACHE_STORE: redis
+      SESSION_DRIVER: redis
       REDIS_HOST: redis
-      REDIS_PORT: 6379
+      BROADCAST_CONNECTION: log
+      LOG_CHANNEL: stderr
     depends_on:
-      - postgres
-      - redis
-    networks:
-      - apex-network
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - app_storage:/var/www/storage
 
   webserver:
-    image: nginx:alpine
-    container_name: apexledger-web
-    restart: unless-stopped
+    build:
+      context: .
+      target: web
     ports:
-      - "8000:80"
-    volumes:
-      - .:/var/www
-      - ./docker/nginx/conf.d/:/etc/nginx/conf.d/
+      - '127.0.0.1:8000:80'
     depends_on:
       - app
-    networks:
-      - apex-network
+
+  worker:
+    build:
+      context: .
+      target: app
+    command: ['php', 'artisan', 'queue:work', '--queue=webhooks,default', '--sleep=1', '--tries=5', '--timeout=60']
+    restart: unless-stopped
+    environment: *app-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - app_storage:/var/www/storage
+
+  scheduler:
+    build:
+      context: .
+      target: app
+    command: ['php', 'artisan', 'schedule:work']
+    restart: unless-stopped
+    environment: *app-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - app_storage:/var/www/storage
 
   postgres:
     image: postgres:16-alpine
-    container_name: apexledger-postgres
-    restart: unless-stopped
     environment:
       POSTGRES_DB: apexledger
       POSTGRES_USER: apex_user
-      POSTGRES_PASSWORD: apex_password
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-apex_local_only}
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U apex_user -d apexledger']
+      interval: 5s
+      timeout: 5s
+      retries: 10
     volumes:
       - postgres_data:/var/lib/postgresql/data
-    ports:
-      - "5432:5432"
-    networks:
-      - apex-network
 
   redis:
     image: redis:7-alpine
-    container_name: apexledger-redis
-    restart: unless-stopped
-    ports:
-      - "6379:6379"
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 10
     volumes:
       - redis_data:/data
-    networks:
-      - apex-network
-
-networks:
-  apex-network:
-    driver: bridge
 
 volumes:
+  app_storage:
   postgres_data:
-    driver: local
   redis_data:
-    driver: local

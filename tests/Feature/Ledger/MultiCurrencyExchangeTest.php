@@ -6,6 +6,7 @@ use App\Domains\Ledger\Actions\DepositFundsAction;
 use App\Domains\Ledger\Actions\ExchangeCurrencyAction;
 use App\Domains\Ledger\Enums\AccountStatus;
 use App\Domains\Ledger\Enums\AccountType;
+use App\Domains\Ledger\Exceptions\InsufficientFundsException;
 use App\Domains\Ledger\Models\Account;
 use App\Domains\Ledger\Models\ExchangeRate;
 use App\Domains\Ledger\Services\LedgerAuditor;
@@ -48,11 +49,11 @@ beforeEach(function () {
         'overdraft_limit' => 100_000_000,
     ]);
 
-    $this->revenueUsd = Account::create([
-        'account_number' => 'SYS-REVENUE-USD',
-        'name' => 'Platform FX Revenue USD',
+    $this->feeUsd = Account::create([
+        'account_number' => 'SYS-FEES-USD',
+        'name' => 'Platform FX Fee Wallet USD',
         'currency' => 'USD',
-        'type' => AccountType::REVENUE,
+        'type' => AccountType::ASSET,
         'status' => AccountStatus::ACTIVE,
         'cached_balance' => 0,
     ]);
@@ -89,7 +90,7 @@ test('cross-currency exchange correctly converts amounts and maintains double-en
         destinationAccount: $this->bobEur,
         clearingSourceAccount: $this->clearingUsd,
         clearingTargetAccount: $this->clearingEur,
-        revenueAccount: $this->revenueUsd,
+        feeAccount: $this->feeUsd,
         sourceAmount: 20_000,
         description: 'Cross-border remittance Alice -> Bob'
     );
@@ -100,10 +101,34 @@ test('cross-currency exchange correctly converts amounts and maintains double-en
     // Check balances
     expect($this->aliceUsd->fresh()->cached_balance)->toBe(80_000) // 100,000 - 20,000
         ->and($this->bobEur->fresh()->cached_balance)->toBe(17_820)   // 178.20 EUR
-        ->and($this->revenueUsd->fresh()->cached_balance)->toBe(200); // $2.00 fee collected
+        ->and($this->feeUsd->fresh()->cached_balance)->toBe(200); // $2.00 fee collected
 
     // Global audit must be 100% consistent across both currencies
     $audit = $this->auditor->auditGlobalLedger();
     expect($audit['is_healthy'])->toBeTrue()
         ->and($audit['unbalanced_count'])->toBe(0);
+});
+
+test('failed target leg rolls back source debit and fee collection', function () {
+    $this->clearingEur->update(['allow_overdraft' => false]);
+    expect(fn () => $this->exchangeAction->execute(
+        $this->aliceUsd, $this->bobEur, $this->clearingUsd, $this->clearingEur, $this->feeUsd, 20000
+    ))->toThrow(InsufficientFundsException::class);
+    expect($this->aliceUsd->fresh()->cached_balance)->toBe(100000)
+        ->and($this->feeUsd->fresh()->cached_balance)->toBe(0)
+        ->and($this->bobEur->fresh()->cached_balance)->toBe(0);
+    $this->assertDatabaseCount('journals', 1);
+});
+
+test('source clearing receives only the amount converted after fees', function () {
+    $before = $this->clearingUsd->fresh()->cached_balance;
+    $this->exchangeAction->execute($this->aliceUsd, $this->bobEur, $this->clearingUsd, $this->clearingEur, $this->feeUsd, 20000);
+    expect($this->clearingUsd->fresh()->cached_balance - $before)->toBe(19800)
+        ->and($this->feeUsd->fresh()->cached_balance)->toBe(200);
+    $this->assertDatabaseCount('journals', 3);
+});
+
+test('decimal exchange conversion rounds half up at a minor unit boundary', function () {
+    ExchangeRate::where('base_currency', 'USD')->update(['rate' => '0.500000', 'fee_percentage' => '0.00']);
+    expect(ExchangeRate::convert('USD', 'EUR', 3)['target_amount'])->toBe(2);
 });

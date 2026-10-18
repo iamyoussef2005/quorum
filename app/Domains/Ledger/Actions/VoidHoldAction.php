@@ -8,6 +8,7 @@ use App\Domains\Ledger\DTOs\EntryData;
 use App\Domains\Ledger\DTOs\JournalData;
 use App\Domains\Ledger\Enums\EntryDirection;
 use App\Domains\Ledger\Enums\JournalType;
+use App\Domains\Ledger\Exceptions\InvalidHoldStateException;
 use App\Domains\Ledger\Models\Hold;
 use Illuminate\Support\Facades\DB;
 
@@ -22,8 +23,8 @@ class VoidHoldAction
         return DB::transaction(function () use ($hold, $reason) {
             $lockedHold = Hold::where('id', $hold->id)->lockForUpdate()->firstOrFail();
 
-            if (! $lockedHold->isActive()) {
-                throw new \IllegalStateException("Hold [{$lockedHold->id}] cannot be voided because it is {$lockedHold->status}.");
+            if ($lockedHold->status !== 'active') {
+                throw new InvalidHoldStateException('Hold has already been captured or released.');
             }
 
             $escrow = $lockedHold->escrowAccount;
@@ -37,13 +38,14 @@ class VoidHoldAction
                     new EntryData($escrow->id, $lockedHold->amount, EntryDirection::CREDIT, ['role' => 'void_escrow']),
                     new EntryData($customer->id, $lockedHold->amount, EntryDirection::DEBIT, ['role' => 'void_return_customer']),
                 ],
-                description: "Voided hold [{$lockedHold->id}]: " . ($reason ?? 'User cancellation')
+                description: 'Reservation released · '.($reason ?? 'Customer cancellation'),
+                metadata: ['hold_id' => $lockedHold->id]
             );
 
             $journal = $this->createJournalAction->execute($journalData);
 
             $lockedHold->update([
-                'status' => 'voided',
+                'status' => $lockedHold->expires_at?->isPast() ? 'expired' : 'voided',
                 'voided_at' => now(),
                 'void_journal_id' => $journal->id,
             ]);
