@@ -13,9 +13,9 @@ services:
       DB_CONNECTION: pgsql
       DB_HOST: postgres
       DB_PORT: 5432
-      DB_DATABASE: apexledger
-      DB_USERNAME: apex_user
-      DB_PASSWORD: ${DB_PASSWORD:-apex_local_only}
+      DB_DATABASE: quorum
+      DB_USERNAME: quorum_user
+      DB_PASSWORD: ${DB_PASSWORD:-quorum_local_only}
       QUEUE_CONNECTION: redis
       CACHE_STORE: redis
       SESSION_DRIVER: redis
@@ -72,11 +72,11 @@ services:
   postgres:
     image: postgres:16-alpine
     environment:
-      POSTGRES_DB: apexledger
-      POSTGRES_USER: apex_user
-      POSTGRES_PASSWORD: ${DB_PASSWORD:-apex_local_only}
+      POSTGRES_DB: quorum
+      POSTGRES_USER: quorum_user
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-quorum_local_only}
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U apex_user -d apexledger']
+      test: ['CMD-SHELL', 'pg_isready -U quorum_user -d quorum']
       interval: 5s
       timeout: 5s
       retries: 10

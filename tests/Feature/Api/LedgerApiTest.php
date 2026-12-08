@@ -15,7 +15,7 @@ test('full end-to-end ledger api flow works seamlessly', function () {
 
     // 1. Onboard Tenant
     $tenantResponse = $this->postJson('/api/v1/tenants', [
-        'name' => 'Apex Payments Inc',
+        'name' => 'Quorum Payments Inc',
         'webhook_url' => 'https://api.example.com/webhooks',
     ]);
 

@@ -8,7 +8,7 @@
     const safeId = (id) => encodeURIComponent(id);
     const usdWallets = () => state.accounts.filter(a => a.currency === 'USD' && ['wallet','merchant'].includes(a.role));
     const named = (person, currency = 'USD') => state.accounts.find(a => a.person === person && a.currency === currency);
-    let state = window.__APEX_STATE__;
+    let state = window.__QUORUM_STATE__;
     let activeTab = 'transfer';
     let busy = false;
     let toastTimer;
@@ -16,7 +16,7 @@
     let quoteVersion = 0;
     const retryKeys = new Map();
     let completed = new Set();
-    try { completed = new Set(JSON.parse(sessionStorage.getItem('apex-tour') || '[]')); } catch (_) { /* Storage is optional. */ }
+    try { completed = new Set(JSON.parse(sessionStorage.getItem('quorum-tour') || '[]')); } catch (_) { /* Storage is optional. */ }
 
     function announce(message) {
         $('toast').textContent = message;
@@ -107,7 +107,7 @@
 
     function markDone(step) {
         completed.add(step);
-        try { sessionStorage.setItem('apex-tour', JSON.stringify([...completed])); } catch (_) {}
+        try { sessionStorage.setItem('quorum-tour', JSON.stringify([...completed])); } catch (_) {}
         renderProgress();
     }
 
@@ -333,7 +333,7 @@
         $('reset-error').hidden = true;
         mutate('/demo/reset',{confirmation:'RESET'},data => {
             completed.clear();
-            try { sessionStorage.removeItem('apex-tour'); } catch (_) {}
+            try { sessionStorage.removeItem('quorum-tour'); } catch (_) {}
             retryKeys.clear();
             render();
             $('reset-dialog').close();

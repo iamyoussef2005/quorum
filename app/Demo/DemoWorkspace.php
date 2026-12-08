@@ -33,7 +33,7 @@ class DemoWorkspace
 
         $tenant = DB::transaction(function () use ($owner) {
             $tenant = Tenant::create([
-                'name' => 'Apex Sandbox',
+                'name' => 'Quorum Sandbox',
                 'api_key_hash' => hash('sha256', Str::random(64)),
                 'is_active' => true,
                 'settings' => ['demo_owner' => $owner, 'sandbox' => true],

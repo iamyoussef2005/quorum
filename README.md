@@ -1,4 +1,4 @@
-# ApexLedger
+# Quorum
 
 A multi-tenant double-entry ledger and wallet API built with Laravel 12 and PHP 8.2+. It records deposits, withdrawals, transfers, escrow reservations, and currency exchanges, with a local dashboard for exploring the resulting entries.
 
@@ -22,8 +22,8 @@ These guarantees have limits: see [architecture and decisions](docs/architecture
 Requirements: PHP 8.2+ with PDO SQLite (or PostgreSQL), mbstring, XML, curl, and Composer.
 
 ```sh
-git clone https://github.com/iamyoussef2005/apex.git
-cd apex
+git clone https://github.com/iamyoussef2005/quorum.git
+cd quorum
 composer install
 ```
 
@@ -99,7 +99,7 @@ The default suite uses in-memory SQLite. The PostgreSQL suite also launches inde
 php vendor/bin/pest -c phpunit.pgsql.xml --compact
 ```
 
-Use a disposable PostgreSQL database named `apex_test`, user `apex_test`, at `127.0.0.1:55432`. Set `DB_PASSWORD` when needed. The tests recreate tables in that database. Windows XAMPP installations may need `php -d extension=php_pdo_pgsql.dll` instead of `php`.
+Use a disposable PostgreSQL database named `quorum_test`, user `quorum_test`, at `127.0.0.1:55432`. Set `DB_PASSWORD` when needed. The tests recreate tables in that database. Windows XAMPP installations may need `php -d extension=php_pdo_pgsql.dll` instead of `php`.
 
 The PostgreSQL scenarios cover competing spends, capture versus void, concurrent HTTP retries, and opposing transfers. The shared suite covers tenant boundaries, rollback of partial operations, expired reservations, fee conservation, decimal rounding, webhook timing, and signatures. CI runs both databases, Pint, and the dependency audit.
 

@@ -34,7 +34,7 @@ class LedgerDemoSeeder extends Seeder
             $webhookSecret = 'whsec_'.Str::random(32);
 
             $tenant = Tenant::updateOrCreate(
-                ['name' => 'Apex Global Bank Corp'],
+                ['name' => 'Quorum Global Bank Corp'],
                 [
                     'api_key_hash' => hash('sha256', $demoApiKey),
                     'webhook_url' => null,

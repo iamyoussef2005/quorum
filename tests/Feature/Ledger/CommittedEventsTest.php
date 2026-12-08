@@ -43,7 +43,7 @@ test('webhook signature matches the exact transmitted body', function () {
     $tenant = Tenant::createWithApiKey('Webhook tenant', 'https://example.com/hook')['tenant'];
     $payload = ['description' => 'Payment / فاتورة', 'amount' => 100];
     (new DispatchTenantWebhookJob($tenant->id, 'journal.committed', $payload))->handle();
-    Http::assertSent(fn ($request) => $request->hasHeader('X-Apex-Signature', hash_hmac('sha256', $request->body(), $tenant->webhook_secret))
+    Http::assertSent(fn ($request) => $request->hasHeader('X-Quorum-Signature', hash_hmac('sha256', $request->body(), $tenant->webhook_secret))
         && json_decode($request->body(), true) === $payload);
     $this->assertDatabaseHas('webhook_deliveries', ['tenant_id' => $tenant->id, 'status' => 'success']);
 });

@@ -1,4 +1,4 @@
-name: ApexLedger CI
+name: Quorum CI
 on:
   push:
     branches: [main, master, 'codex/**']
@@ -11,12 +11,12 @@ jobs:
       postgres:
         image: postgres:16-alpine
         env:
-          POSTGRES_DB: apex_test
-          POSTGRES_USER: apex_test
-          POSTGRES_PASSWORD: apex_test
+          POSTGRES_DB: quorum_test
+          POSTGRES_USER: quorum_test
+          POSTGRES_PASSWORD: quorum_test
         ports: ['55432:5432']
         options: >-
-          --health-cmd "pg_isready -U apex_test -d apex_test"
+          --health-cmd "pg_isready -U quorum_test -d quorum_test"
           --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
@@ -31,5 +31,5 @@ jobs:
       - run: php vendor/bin/pest --compact
       - run: php vendor/bin/pest -c phpunit.pgsql.xml --compact
         env:
-          DB_PASSWORD: apex_test
+          DB_PASSWORD: quorum_test
       - run: composer audit

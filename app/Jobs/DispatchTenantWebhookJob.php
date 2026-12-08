@@ -55,9 +55,9 @@ class DispatchTenantWebhookJob implements ShouldQueue
             $response = Http::timeout(10)
                 ->withHeaders([
                     'Content-Type' => 'application/json',
-                    'X-Apex-Signature' => $signature,
-                    'X-Apex-Event' => $this->event,
-                    'X-Apex-Delivery-Id' => $delivery->id,
+                    'X-Quorum-Signature' => $signature,
+                    'X-Quorum-Event' => $this->event,
+                    'X-Quorum-Delivery-Id' => $delivery->id,
                 ])
                 ->withOptions(['allow_redirects' => false])
                 ->withBody($jsonPayload, 'application/json')

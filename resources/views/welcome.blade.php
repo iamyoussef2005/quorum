@@ -5,16 +5,16 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <meta name="description" content="Explore a double-entry ledger: move money, reserve funds, exchange currencies, and inspect every entry in an isolated demo workspace.">
-    <title>ApexLedger — Interactive sandbox</title>
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='10' fill='%23234f40'/%3E%3Cpath d='M10 29 20 10l10 19h-7l-3-6-3 6Z' fill='%23dcf49b'/%3E%3C/svg%3E">
+    <title>Quorum — Interactive sandbox</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='10' fill='%23234f40'/%3E%3Ccircle cx='19' cy='19' r='8.5' fill='none' stroke='%23dcf49b' stroke-width='4.5'/%3E%3Cpath d='M22 22l7 7' stroke='%23dcf49b' stroke-width='4.5' stroke-linecap='round'/%3E%3C/svg%3E">
     <link rel="stylesheet" href="{{ asset('demo.css') }}?v=2">
-    <script>window.__APEX_STATE__ = {{ Illuminate\Support\Js::from($initialState) }};</script>
+    <script>window.__QUORUM_STATE__ = {{ Illuminate\Support\Js::from($initialState) }};</script>
     <script src="{{ asset('demo.js') }}?v=2" defer></script>
 </head>
 <body>
 <a class="skip-link" href="#main">Skip to content</a>
 <aside class="sidebar" aria-label="Workspace navigation">
-    <a class="brand" href="/" aria-label="ApexLedger home"><span class="brand-mark">A<span></span></span><span>Apex<span class="brand-light">Ledger</span><small>THE MONEY MOVEMENT LAB</small></span></a>
+    <a class="brand" href="/" aria-label="Quorum home"><span class="brand-mark">Q</span><span>Quorum<small>THE MONEY MOVEMENT LAB</small></span></a>
     <div class="workspace-label"><span class="workspace-icon">S</span><div>Personal sandbox<small>Isolated to your session</small></div><span class="tiny-dot"></span></div>
     <div class="nav-label">WORKSPACE</div>
     <nav>
@@ -51,7 +51,7 @@
         </section>
         <section data-section="activity" hidden><div class="heading-row"><div><div class="eyebrow">FOLLOW THE AUDIT TRAIL</div><h1>Journal explorer</h1><p class="lead">Open a transaction to see both sides of the entry.</p></div><span class="outline-pill">Latest 30 journals</span></div><div class="panel"><div class="filter-bar"><label class="search-field"><span aria-hidden="true">⌕</span><input id="journal-search" type="search" placeholder="Search reference or description" aria-label="Search journals"></label><label class="sr-only" for="journal-type">Journal type</label><select id="journal-type"><option value="all">All transaction types</option><option value="transfer">Transfer</option><option value="deposit">Deposit</option><option value="settlement">Settlement</option><option value="refund">Refund</option></select></div><div class="table-scroll" data-journal-table="all"></div></div></section>
         <section data-section="accounts" hidden><div class="heading-row"><div><div class="eyebrow">A BALANCE WITH A BACKSTORY</div><h1>Accounts & statements</h1><p class="lead">Customer wallets, clearing pools, and every movement between them.</p></div><span class="outline-pill">All amounts in account currency</span></div><div id="wallet-cards" class="wallet-grid"></div><section class="panel"><div class="panel-heading"><div><span class="eyebrow">BEHIND THE SCENES</span><h2>System accounts</h2></div><span class="muted small">Clearing accounts allow a synthetic credit line.</span></div><div id="system-accounts" class="table-scroll"></div></section></section>
-        <footer class="main-footer"><span><b>ApexLedger</b> <span>·</span> Real bookkeeping. Synthetic funds.</span><span id="last-updated">Workspace ready</span></footer>
+        <footer class="main-footer"><span><b>Quorum</b> <span>·</span> Real bookkeeping. Synthetic funds.</span><span id="last-updated">Workspace ready</span></footer>
     </main>
 </div>
 <dialog id="inspector" aria-labelledby="inspector-title"><div class="dialog-heading"><div><span class="eyebrow" id="inspector-eyebrow">JOURNAL DETAIL</span><h2 id="inspector-title">Inspect journal</h2></div><button class="icon-button" data-close="inspector" aria-label="Close details">✕</button></div><div id="inspector-content"></div></dialog>

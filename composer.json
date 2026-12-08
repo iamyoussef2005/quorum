@@ -1,8 +1,8 @@
 {
     "$schema": "https://getcomposer.org/schema.json",
-    "name": "laravel/laravel",
+    "name": "quorum/ledger",
     "type": "project",
-    "description": "The skeleton application for the Laravel framework.",
+    "description": "Quorum — Multi-tenant double-entry ledger and wallet API built with Laravel.",
     "keywords": ["laravel", "framework"],
     "license": "MIT",
     "require": {

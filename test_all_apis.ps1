@@ -1,6 +1,6 @@
 $baseUrl = "http://127.0.0.1:8000"
 Write-Host "==========================================================" -ForegroundColor Cyan
-Write-Host "   APEXLEDGER - LOCAL API WALKTHROUGH      " -ForegroundColor Cyan
+Write-Host "   QUORUM - LOCAL API WALKTHROUGH      " -ForegroundColor Cyan
 Write-Host "==========================================================" -ForegroundColor Cyan
 
 function Assert-Result($stepName, $condition, $details = "") {
@@ -17,7 +17,7 @@ function Assert-Result($stepName, $condition, $details = "") {
 # 1. Onboard a New Tenant
 Write-Host "`n>>> 1. Testing Tenant Onboarding (POST /api/v1/tenants)" -ForegroundColor Yellow
 $tenantBody = @{
-    name = "Apex Enterprise Institutional Corp"
+    name = "Quorum Enterprise Institutional Corp"
     webhook_url = $null
 } | ConvertTo-Json
 
@@ -25,7 +25,7 @@ $tenantRes = Invoke-RestMethod -Uri "$baseUrl/api/v1/tenants" -Method Post -Body
 $apiKey = $tenantRes.api_key
 $tenantId = $tenantRes.tenant.id
 
-Assert-Result "Tenant registration" ($tenantRes.tenant.name -eq "Apex Enterprise Institutional Corp") "Tenant ID: $tenantId"
+Assert-Result "Tenant registration" ($tenantRes.tenant.name -eq "Quorum Enterprise Institutional Corp") "Tenant ID: $tenantId"
 Assert-Result "API Key generated" ($apiKey -like "ak_*") "Key: $apiKey"
 
 $authHeaders = @{

@@ -28,7 +28,7 @@ class MetricsController extends Controller
 
         return response()->json([
             'system' => [
-                'name' => 'ApexLedger Core',
+                'name' => 'Quorum Core',
                 'version' => '1.2.0-enterprise',
                 'status' => 'operational',
                 'timestamp' => now()->toIso8601String(),

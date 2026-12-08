@@ -2,5 +2,5 @@
 
 return [
     'demo_enabled' => (bool) env('LEDGER_DEMO_ENABLED', false),
-    'demo_tenant' => 'Apex Global Bank Corp',
+    'demo_tenant' => 'Quorum Global Bank Corp',
 ];
